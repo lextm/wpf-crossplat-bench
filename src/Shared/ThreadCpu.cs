@@ -3,11 +3,19 @@ using System.Globalization;
 
 namespace Bench;
 
-/// <summary>CPU time of every thread of this process, by thread name, from /proc (nanoseconds on a CPU).</summary>
+/// <summary>CPU time of every thread of this process, by thread name, from /proc or Mach.</summary>
 internal static class ThreadCpu
 {
+    /// <summary>The window's thread, which has no name of its own.</summary>
+    public static int UiThread { get; set; }
+
     public static Dictionary<int, (string Name, double Ms)> Read()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return MacCounters.ReadThreads();
+        }
+
         var threads = new Dictionary<int, (string, double)>();
         foreach (string directory in Directory.GetDirectories("/proc/self/task"))
         {
@@ -34,7 +42,7 @@ internal static class ThreadCpu
         foreach ((int id, (string name, double ms)) in after)
         {
             double used = ms - (before.TryGetValue(id, out var earlier) ? earlier.Ms : 0);
-            string key = GroupName(name);
+            string key = id == UiThread ? "(ui)" : GroupName(name);
             byName[key] = byName.GetValueOrDefault(key) + used;
         }
 

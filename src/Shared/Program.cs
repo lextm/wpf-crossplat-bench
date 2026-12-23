@@ -26,6 +26,7 @@ internal static class Program
         double limit = double.Parse(Option(args, "--bench-limit") ?? "12");
         string? shot = Option(args, "--bench-shot");
 
+        ThreadCpu.UiThread = OperatingSystem.IsMacOS() ? MacCounters.CurrentThreadId() : Environment.ProcessId;
         Scenario scenario = Scenario.Create(name);
         var application = new Application();
         var window = new Window
@@ -33,7 +34,7 @@ internal static class Program
             Title = "bench " + name,
             WindowStyle = WindowStyle.None,
             Background = Brushes.White,
-            FontFamily = new FontFamily("DejaVu Sans"),
+            FontFamily = new FontFamily(OperatingSystem.IsMacOS() ? "Arial" : "DejaVu Sans"),
             FontSize = 13,
             Width = 1280,
             Height = 800,
@@ -110,10 +111,14 @@ internal static class Program
         var latencies = new List<double>(steps);
         var ui = new List<double>(steps);
         var scene = new List<double>(steps);
+        bool mac = OperatingSystem.IsMacOS();
+        double gpu = mac ? MacCounters.GpuMs() : 0;
         long allocated = GC.GetTotalAllocatedBytes();
         TimeSpan processCpu = Process.GetCurrentProcess().TotalProcessorTime;
         var threads = ThreadCpu.Read();
         long frames = Probe.Frames;
+        MacCounters.Sample counters = mac ? MacCounters.Read() : default;
+        (double Instructions, double Cycles) driver = mac ? MacCounters.ReadCurrentThread() : default;
         watch.Restart();
         if (idle)
         {
@@ -139,10 +144,19 @@ internal static class Program
 
         double wall = watch.Elapsed.TotalMilliseconds;
         frames = Probe.Frames - frames;
+        MacCounters.Sample countersEnd = mac ? MacCounters.Read() : default;
+        (double Instructions, double Cycles) driverEnd = mac ? MacCounters.ReadCurrentThread() : default;
         SortedDictionary<string, double> cpu = ThreadCpu.Difference(threads, ThreadCpu.Read());
         double processMs = (Process.GetCurrentProcess().TotalProcessorTime - processCpu).TotalMilliseconds;
         allocated = GC.GetTotalAllocatedBytes() - allocated;
+        if (mac)
+        {
+            // The totals include threads that ended meanwhile, which the list of live threads does not.
+            cpu["(ended)"] = Math.Max(0, countersEnd.CpuMs - counters.CpuMs - cpu.Values.Sum());
+        }
+
         cpu.Remove(DriverThread);
+        double gpuUsed = mac ? MacCounters.GpuMs() - gpu : 0;
         latencies.Sort();
         ui.Sort();
         scene.Sort();
@@ -150,8 +164,17 @@ internal static class Program
         if (shot is not null)
         {
             Thread.Sleep(300);
-            using Process grim = Process.Start("grim", [shot]);
-            grim.WaitForExit(20000);
+            if (mac)
+            {
+                // The script takes the picture; it can find the window by the process.
+                File.WriteAllText(shot + ".ready", Environment.ProcessId.ToString());
+                Thread.Sleep(4000);
+            }
+            else
+            {
+                using Process grim = Process.Start("grim", [shot]);
+                grim.WaitForExit(20000);
+            }
         }
 
         return new Dictionary<string, object>
@@ -162,6 +185,7 @@ internal static class Program
             ["scenario"] = name,
             ["width"] = width,
             ["height"] = height,
+            ["dpi_scale"] = dispatcher.Invoke(() => VisualTreeHelper.GetDpi(window).DpiScaleX),
             ["steps"] = latencies.Count,
             ["missed"] = missed,
             ["frames"] = frames,
@@ -174,8 +198,12 @@ internal static class Program
             ["process_cpu_ms"] = processMs,
             ["thread_cpu_ms"] = cpu,
             ["allocated_kb"] = allocated / 1024.0,
-            ["pss_mb"] = ThreadCpu.MemoryMb("/proc/self/smaps_rollup", "Pss"),
-            ["peak_rss_mb"] = ThreadCpu.MemoryMb("/proc/self/status", "VmHWM"),
+            ["gpu_ms"] = gpuUsed,
+            ["instructions_m"] = (countersEnd.Instructions - counters.Instructions - driverEnd.Instructions + driver.Instructions) / 1e6,
+            ["cycles_m"] = (countersEnd.Cycles - counters.Cycles - driverEnd.Cycles + driver.Cycles) / 1e6,
+            ["energy_mj"] = countersEnd.EnergyMj - counters.EnergyMj,
+            ["pss_mb"] = mac ? countersEnd.FootprintMb : ThreadCpu.MemoryMb("/proc/self/smaps_rollup", "Pss"),
+            ["peak_rss_mb"] = mac ? countersEnd.PeakMb : ThreadCpu.MemoryMb("/proc/self/status", "VmHWM"),
         };
     }
 
@@ -192,7 +220,7 @@ internal static class Program
         });
         while (Probe.Frames <= before)
         {
-            Thread.Sleep(TimeSpan.FromMicroseconds(200));
+            _ = usleep(200); // Thread.Sleep rounds this down to 0, which spins.
             if (Stopwatch.GetElapsedTime(start).TotalSeconds > 3)
             {
                 return (double.NaN, 0);
@@ -201,6 +229,9 @@ internal static class Program
 
         return (Stopwatch.GetElapsedTime(start).TotalMilliseconds, Stopwatch.GetElapsedTime(start, applied).TotalMilliseconds);
     }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int usleep(uint microseconds);
 
     private static double Percentile(List<double> sorted, double fraction) =>
         sorted.Count == 0 ? 0 : sorted[Math.Clamp((int)Math.Ceiling(fraction * sorted.Count) - 1, 0, sorted.Count - 1)];

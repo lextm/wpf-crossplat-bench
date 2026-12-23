@@ -6,6 +6,7 @@
     <AssemblyName>Bench.OpenAvalon</AssemblyName>
     <RootNamespace>Bench</RootNamespace>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);OPENAVALON</DefineConstants>
   </PropertyGroup>
