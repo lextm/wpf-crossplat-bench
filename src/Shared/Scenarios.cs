@@ -9,7 +9,7 @@ using System.Windows.Shapes;
 
 namespace Bench;
 
-/// <summary>A view and one change to it. Only WPF's public API, so both stacks run the same code.</summary>
+/// <summary>A view and one change to it. Only WPF's public API, so all stacks run the same code.</summary>
 internal abstract class Scenario
 {
     public abstract FrameworkElement Build();
@@ -69,7 +69,7 @@ internal sealed class EditorScenario(EditorAction action) : Scenario
     private sealed class CodeView : FrameworkElement
     {
         private const double LineHeight = 18;
-        private static readonly Typeface Mono = new("DejaVu Sans Mono");
+        private static readonly Typeface Mono = new(OperatingSystem.IsWindows() ? "Consolas" : "DejaVu Sans Mono");
         private static readonly Brush[] Colors = { Brushes.Blue, Brushes.Black, Brushes.DarkGreen, Brushes.Black, Brushes.Brown, Brushes.Teal };
         private static readonly string[] Vocabulary =
             "public static void return string value await Task context builder.Append(item) if (index >= count) { } var result = new List<string>(); // comment foreach".Split(' ');

@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Bench;
 
-/// <summary>CPU time of every thread of this process, by thread name, from /proc or Mach.</summary>
+/// <summary>CPU time of every thread of this process, by thread name, from /proc, Mach or Windows.</summary>
 internal static class ThreadCpu
 {
     /// <summary>The window's thread, which has no name of its own.</summary>
@@ -14,6 +14,11 @@ internal static class ThreadCpu
         if (OperatingSystem.IsMacOS())
         {
             return MacCounters.ReadThreads();
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsCounters.ReadThreads();
         }
 
         var threads = new Dictionary<int, (string, double)>();

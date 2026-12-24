@@ -1,0 +1,75 @@
+name: Benchmark on Windows
+
+# GitHub's free Windows runners have no GPU: this compares the stacks without one, Microsoft's own WPF among them.
+# A push to the trial branch runs one round; more rounds are started by hand.
+on:
+  push:
+    branches: [windows-trial]
+    paths-ignore: ["**.md", "data/**"]
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Processes per scenario and stack
+        default: "5"
+      scenarios:
+        description: Only these scenarios, separated by spaces (empty is all)
+        default: ""
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.101
+            10.0.x
+      - name: Machine, and the window size that fits its screen
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "The resolution stays: $_" }
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $size = if ($screen.Width -ge 1280 -and $screen.Height -ge 800) { "1280x800" } else { "1000x700" }
+          Write-Host "Screen $($screen.Width)x$($screen.Height), windows of $size"
+          "SIZE=$size" >> $env:GITHUB_ENV
+      - name: Build the three
+        env:
+          NuGetPackageSourceCredentials_lextudio: Username=token;Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          foreach ($stack in "OpenAvalon", "WpfNt", "Wpf") {
+            dotnet build "src/$stack" -c Release
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Measure
+        env:
+          ROUNDS: ${{ inputs.rounds || '1' }}
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: ./scripts/run-windows.ps1 -Rounds $env:ROUNDS -Results results -Size $env:SIZE
+      - name: Summarize
+        if: always()
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          python scripts/summarize.py results "$env:SIZE on windows-2025, $cpu" | Tee-Object results/summary.md
+          Get-Content results/summary.md >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-windows-2025
+          path: results

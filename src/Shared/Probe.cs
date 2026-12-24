@@ -1,8 +1,9 @@
 using System.Windows;
+using System.Windows.Threading;
 
 namespace Bench;
 
-/// <summary>The only code that differs between the two stacks: how many frames the window has presented.</summary>
+/// <summary>The only code that differs between the stacks: how many frames the window has presented.</summary>
 internal static class Probe
 {
 #if OPENAVALON
@@ -37,6 +38,57 @@ internal static class Probe
 
     /// <summary>Not split: all of this renderer's work is CPU time of the process.</summary>
     public static double SceneMs(Window window) => 0;
+#elif STOCKWPF
+    public const string Stack = "WPF";
+
+    private static readonly Action<Dispatcher> s_completeRender = FindCompleteRender();
+    private static long s_frames;
+
+    public static bool Attach(Window window)
+    {
+        if (s_frames == 0)
+        {
+            s_completeRender(window.Dispatcher);
+            s_frames = 1;
+        }
+
+        return true;
+    }
+
+    /// <summary>Not a count of WPF's own: it has none. One more each time WaitForFrame returns.</summary>
+    public static long Frames => Interlocked.Read(ref s_frames);
+
+    /// <summary>Not split: without a GPU all of this renderer's work is CPU time of the process.</summary>
+    public static double SceneMs(Window window) => 0;
+
+    /// <summary>
+    /// Waits, on the window's thread and after its layout and rendering, until the composition thread has drawn and presented
+    /// what it was sent. WPF does this itself, for example while a window is resized, but only by an internal method.
+    /// </summary>
+    public static void WaitForFrame(Dispatcher dispatcher) => dispatcher.Invoke(
+        () =>
+        {
+            s_completeRender(dispatcher);
+            Interlocked.Increment(ref s_frames);
+        },
+        DispatcherPriority.Loaded);
+
+    private static Action<Dispatcher> FindCompleteRender()
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        Type context = typeof(System.Windows.Media.Visual).Assembly.GetType("System.Windows.Media.MediaContext", throwOnError: true)!;
+        System.Reflection.MethodInfo from = context.GetMethod("From", any, [typeof(Dispatcher)]) ?? throw new MissingMethodException("MediaContext.From");
+        System.Reflection.MethodInfo complete = context.GetMethod("CompleteRender", any, []) ?? throw new MissingMethodException("MediaContext.CompleteRender");
+        return dispatcher => complete.Invoke(from.Invoke(null, [dispatcher]), null);
+    }
+#endif
+
+#if !STOCKWPF
+    /// <summary>Nothing to do: these stacks count their frames.</summary>
+    public static void WaitForFrame(Dispatcher dispatcher)
+    {
+    }
 #endif
 
     /// <summary>The file version of the PresentationCore that is really loaded.</summary>

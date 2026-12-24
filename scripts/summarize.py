@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarizes the results of run-wayland.sh as Markdown: medians over the rounds, and each stack's range.
+"""Summarizes the results of run-wayland.sh or run-windows.ps1 as Markdown: medians over the rounds, and each stack's range.
 
 Usage: summarize.py <results folder> [title]
 """
@@ -9,11 +9,11 @@ import pathlib
 import statistics
 import sys
 
-# Threads of Mesa's software Vulkan driver: the work a GPU does on a machine that has one.
-SOFTWARE_GPU = ("llvmpipe", "lvp", "vk", "WSI")
+# Threads of Mesa's software Vulkan driver and of Windows' software Direct3D driver: the work a GPU does on a machine that has one.
+SOFTWARE_GPU = ("llvmpipe", "lvp", "vk", "WSI", "[d3d10warp", "D3D10Warp")
 # The runtime's background compiler: still busy after the warm-up in short runs, gone in a long session.
 JIT = ".NET Tiered Com"
-STACKS = ("OpenAvalon", "WPF-NT")
+STACKS = ("OpenAvalon", "WPF-NT", "WPF")
 
 
 def is_software_gpu(thread):
@@ -27,7 +27,7 @@ def derive(run):
     unit = run["wall_ms"] / 1000 if idle else max(1, run["steps"])
     total = sum(threads.values())
     gpu = sum(ms for name, ms in threads.items() if is_software_gpu(name))
-    jit = threads.get(JIT, 0)
+    jit = sum(ms for name, ms in threads.items() if name.startswith(JIT))
     return {
         "cpu": total / unit,
         "gpu": gpu / unit,
@@ -58,30 +58,33 @@ def main():
     for run in runs:
         groups[run["scenario"], run["stack"]].append(run)
     scenarios = list(dict.fromkeys(run["scenario"] for run in runs))
+    stacks = [stack for stack in STACKS if stack != "WPF" or any(run["stack"] == stack for run in runs)]
 
     print(f"## {sys.argv[2] if len(sys.argv) > 2 else folder}\n")
-    for stack in STACKS:
+    for stack in stacks:
         of_stack = [run for run in runs if run["stack"] == stack]
         if of_stack:
             sizes = sorted({(run["width"], run["height"]) for run in of_stack})
             print(f"- {stack}: {of_stack[0]['version']}, .NET {of_stack[0]['runtime']}, window {sizes}, {len(of_stack)} runs")
+            for renderer in sorted({run["renderer"] for run in of_stack if run.get("renderer")}):
+                print(f"  - draws with: {renderer}")
     print("\nMedian (minimum-maximum) over the rounds, per change of the view; idle is per second.\n")
     print("| Scenario | Stack | CPU ms | of it software GPU | of it JIT | CPU without both | Change + scene ms | Latency p50 ms | p95 ms | Frames | Alloc KB | Missed |")
     print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for scenario in scenarios:
-        for stack in STACKS:
+        for stack in stacks:
             rows = [derive(run) for run in groups[scenario, stack]]
             column = lambda key, digits=1: cell([row[key] for row in rows], digits)
             print(f"| {scenario} | {stack} | {column('cpu')} | {column('gpu')} | {column('jit')} | {column('rest')} | {column('scene') if stack == 'OpenAvalon' else '-'} | {column('latency')} "
                   f"| {column('p95')} | {column('frames', 2)} | {column('alloc', 0)} | {sum(row['missed'] for row in rows)} |")
-    print("\n| Stack | Startup ms, all runs | PSS MB, idle |\n|---|---:|---:|")
-    for stack in STACKS:
+    print("\n| Stack | Startup ms, all runs | Private memory MB, idle (PSS on Linux) |\n|---|---:|---:|")
+    for stack in stacks:
         startup = [run["startup_ms"] for run in runs if run["stack"] == stack]
         print(f"| {stack} | {cell(startup, 0)} | {cell([run['pss_mb'] for run in groups['idle', stack]], 0)} |")
 
     print("\n<details><summary>CPU ms by thread, all rounds of a scenario</summary>\n")
     for scenario in scenarios:
-        for stack in STACKS:
+        for stack in stacks:
             threads = collections.Counter()
             for run in groups[scenario, stack]:
                 threads.update(run["thread_cpu_ms"])
