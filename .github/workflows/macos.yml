@@ -32,7 +32,8 @@ jobs:
       - name: Machine
         run: |
           sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize kern.hv_vmm_present
-          system_profiler SPDisplaysDataType
+          swift scripts/mac-info.swift || true
+          ioreg -l -w 0 | grep -iE "class (AGX|AppleParavirt|IOGPU|IOAccel)" | cut -c1-160 | head -20 || true
           if ! command -v timeout; then
             brew install coreutils
             echo "$(brew --prefix coreutils)/libexec/gnubin" >> "${GITHUB_PATH}"
@@ -47,6 +48,9 @@ jobs:
         env:
           SCENARIOS: editor-caret
         run: ./scripts/run-macos.sh 1 results/try
+      - name: GPU time of OpenAvalon, from the log of the Metal Performance HUD
+        continue-on-error: true
+        run: ./scripts/run-macos-hud.sh results/hud
       - name: Measure
         env:
           ROUNDS: ${{ inputs.rounds }}

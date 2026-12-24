@@ -24,11 +24,11 @@ internal static unsafe partial class MacCounters
         return new Sample((field[0] + field[1]) * TickMs, field[29], field[30], field[40] / 1e6, field[7] / 1048576.0, field[28] / 1048576.0);
     }
 
-    /// <summary>Instructions and cycles of the calling thread so far.</summary>
+    /// <summary>Instructions and cycles of the calling thread so far; zero in a virtual machine, which does not count them.</summary>
     public static (double Instructions, double Cycles) ReadCurrentThread()
     {
         ulong* counts = stackalloc ulong[2];
-        return thread_selfcounts(1, counts, 16) == 0 ? (counts[0], counts[1]) : throw new InvalidOperationException("thread_selfcounts failed");
+        return thread_selfcounts(1, counts, 16) == 0 ? (counts[0], counts[1]) : default;
     }
 
     public static int CurrentThreadId()
