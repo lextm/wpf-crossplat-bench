@@ -9,6 +9,12 @@ on:
       rounds:
         description: Processes per scenario and stack
         default: "5"
+      scenarios:
+        description: Only these scenarios, separated by spaces (empty is all)
+        default: ""
+      openavalon:
+        description: Another version of OpenAvalon.Sdk (empty is the pinned one)
+        default: ""
 
 permissions:
   contents: read
@@ -39,6 +45,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends sway grim libvulkan1 mesa-vulkan-drivers libegl1 libgl1 \
             libwayland-client0 libwayland-cursor0 libgtk-3-0t64 libxkbcommon0 fontconfig fonts-dejavu-core
+      - name: Take the asked version of OpenAvalon
+        if: inputs.openavalon != ''
+        env:
+          VERSION: ${{ inputs.openavalon }}
+        run: |
+          [[ "${VERSION}" =~ ^[0-9A-Za-z.-]+$ ]]
+          sed -i "s|OpenAvalon.Sdk/[^\"]*|OpenAvalon.Sdk/${VERSION}|" src/OpenAvalon/Bench.OpenAvalon.csproj
+          grep Sdk= src/OpenAvalon/Bench.OpenAvalon.csproj
       - name: Build both
         env:
           NuGetPackageSourceCredentials_lextudio: Username=token;Password=${{ secrets.GITHUB_TOKEN }}
@@ -50,6 +64,8 @@ jobs:
           lscpu | grep -E "Model name|^CPU\(s\)|Architecture"
           dpkg-query -W mesa-vulkan-drivers sway
       - name: Measure
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
         run: ./scripts/run-wayland.sh "${{ matrix.size }}" "${ROUNDS}" results
       - name: Summarize
         if: always()

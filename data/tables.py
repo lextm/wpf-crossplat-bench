@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Prints the tables of README.md's "Results" from the raw results in data/: medians over five processes.
+"""Prints the tables of README.md's "Results" from the raw results in data/: medians over five processes,
+over three for the idle window.
 
 Usage: tables.py
 """
@@ -31,8 +32,8 @@ def cpu(run):
     return per_change(run, sum(run["thread_cpu_ms"].values()))
 
 
-def cpu_without_jit(run):
-    return per_change(run, sum(ms for name, ms in run["thread_cpu_ms"].items() if name != JIT))
+def jit(run):
+    return per_change(run, run["thread_cpu_ms"].get(JIT, 0))
 
 
 def median(groups, stack, scenario, value):
@@ -66,10 +67,12 @@ def mac():
             number(median(new, "OpenAvalon", scenario, cycle)), number(median(nt, "WPF-NT", scenario, cycle)),
             *(f"{median(groups, stack, scenario, memory):.0f}" for groups, stack in stacks))
     print("\n| | preview.208 | preview.213 | WPF NT |\n|---|---:|---:|---:|")
-    row("CPU ms per second, idle", *(number(median(groups, stack, "idle", cpu)) for groups, stack in stacks))
+    # The idle runs in mac/ rested for only five seconds; mac-idle/ replaces them.
+    rested = [(load(DATA / "mac-idle" / f"{name}.jsonl"), stack) for name, (_, stack) in zip(("preview.208", "preview.213", "wpf-nt"), stacks)]
+    row("CPU ms per second, idle", *(number(median(groups, stack, "idle", cpu)) for groups, stack in rested))
     row("M instructions per second, idle",
-        *(number(median(groups, stack, "idle", lambda run: per_change(run, run["instructions_m"]))) for groups, stack in stacks))
-    row("Memory MB, idle", *(f"{median(groups, stack, 'idle', memory):.0f}" for groups, stack in stacks))
+        *(number(median(groups, stack, "idle", lambda run: per_change(run, run["instructions_m"]))) for groups, stack in rested))
+    row("Memory MB, idle", *(f"{median(groups, stack, 'idle', memory):.0f}" for groups, stack in rested))
     row("Startup ms, 45 runs", *(f"{startup(groups, stack):.0f}" for groups, stack in stacks))
 
 
@@ -84,11 +87,18 @@ def linux():
     print("|---|---:|---:|---:|---:|")
     three = lambda value, form: (f"{form(value(runs['208', job], 'OpenAvalon'))} / {form(value(runs['213', job], 'OpenAvalon'))} / {form(value(runs['213', job], 'WPF-NT'))}" for job in JOBS)
     whole = lambda value: f"{value:.0f}"
-    row("CPU ms per second, idle", *three(lambda groups, stack: median(groups, stack, "idle", cpu), number))
-    row("the same without the JIT", *three(lambda groups, stack: median(groups, stack, "idle", cpu_without_jit), number))
+    # No idle CPU time: these runs rested for only five seconds, so it is mostly the JIT's. See README.md.
     row("Memory MB, idle", *three(lambda groups, stack: median(groups, stack, "idle", lambda run: run["pss_mb"]), whole))
     row("Startup, times WPF NT's in the same job",
         *(" / ".join(f"{startup(runs[version, job], 'OpenAvalon') / startup(runs[version, job], 'WPF-NT'):.1f}" for version in ("208", "213")) + " / 1" for job in JOBS))
+
+
+def container():
+    print("| CPU ms per second (JIT) | OpenAvalon preview.213 | WPF NT |")
+    print("|---|---:|---:|")
+    for name, rest in (("rest-5s", "Rested for 5 s, as before"), ("rest-30s", "Warmed up, rested for 30 s")):
+        groups = load(DATA / "container-idle" / f"{name}.jsonl")
+        row(rest, *(f"{median(groups, stack, 'idle', cpu):.2f} ({median(groups, stack, 'idle', jit):.2f})" for stack in ("OpenAvalon", "WPF-NT")))
 
 
 if __name__ == "__main__":
@@ -96,3 +106,5 @@ if __name__ == "__main__":
     mac()
     print("\n### Linux without a GPU\n")
     linux()
+    print("\n### The idle window, before and after the correction\n")
+    container()

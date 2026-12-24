@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs every scenario on both stacks, alternating, in the current macOS session (AppKit windows, the machine's own GPU).
 # Usage: run-macos.sh <rounds> <results folder>
+# SCENARIOS="idle shapes" runs only these.
 # Needs the two Release builds and a .NET 10 runtime; DOTNET names the command that runs a dll (default: dotnet).
 set -euo pipefail
 rounds="$1"; results="$2"
@@ -10,7 +11,7 @@ read -r -a dotnet <<<"${DOTNET:-dotnet}"
 swiftc -O -o "${results}/window-id" "${root}/scripts/window-id.swift"
 caffeinate -i -w $$ &
 
-scenarios=(editor-type editor-caret editor-scroll form-hover grid-scroll shapes fullwindow effects idle)
+read -r -a scenarios <<<"${SCENARIOS:-editor-type editor-caret editor-scroll form-hover grid-scroll shapes fullwindow effects idle}"
 failed=0
 for round in $(seq 1 "${rounds}"); do
   for scenario in "${scenarios[@]}"; do

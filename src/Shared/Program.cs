@@ -102,7 +102,25 @@ internal static class Program
         }
         else
         {
-            Thread.Sleep(5000);
+            // .NET compiles a method again after 30 calls, in two steps. A resting window calls little, so it reaches them late,
+            // and reading the threads would reach them in the measured seconds. Do the reading often enough now, then rest.
+            for (int batch = 0; batch < 3; batch++)
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    ThreadCpu.Difference(ThreadCpu.Read(), ThreadCpu.Read());
+                    _ = Process.GetCurrentProcess().TotalProcessorTime;
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        MacCounters.Read();
+                        MacCounters.ReadCurrentThread();
+                    }
+                }
+
+                Thread.Sleep(1000);
+            }
+
+            Thread.Sleep(30000);
         }
 
         dispatcher.Invoke(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs every scenario on both stacks, alternating, in a headless sway session whose only output has the given size.
 # Usage: run-wayland.sh <width>x<height> <rounds> <results folder>
+# SCENARIOS="idle shapes" runs only these.
 # Needs sway, grim, a Vulkan driver (llvmpipe without a GPU) and the two Release builds.
 set -euo pipefail
 size="$1"; rounds="$2"; results="$3"
@@ -24,7 +25,7 @@ trap 'kill "${sway_pid}" 2>/dev/null || true' EXIT
 for _ in $(seq 1 80); do compgen -G "${XDG_RUNTIME_DIR}/wayland-[0-9]" >/dev/null && break; sleep 0.25; done
 socket="$(basename "$(compgen -G "${XDG_RUNTIME_DIR}/wayland-[0-9]" | head -1)")"
 
-scenarios=(editor-type editor-caret editor-scroll form-hover grid-scroll shapes fullwindow effects idle)
+read -r -a scenarios <<<"${SCENARIOS:-editor-type editor-caret editor-scroll form-hover grid-scroll shapes fullwindow effects idle}"
 failed=0
 for round in $(seq 1 "${rounds}"); do
   for scenario in "${scenarios[@]}"; do
