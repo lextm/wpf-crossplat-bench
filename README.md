@@ -146,7 +146,9 @@ python3 scripts/summarize.py results
 
 ## On a Mac
 
-`run-macos.sh` runs the same scenarios in AppKit windows on the machine's own GPU. GitHub's macOS runners are not used.
+`run-macos.sh` runs the same scenarios in AppKit windows on the machine's own GPU. The workflow
+"Benchmark on macOS" does the same on one of GitHub's macOS runners, a virtual machine with a virtual GPU. It is started
+by hand only, and none of the results above come from it.
 
 ```sh
 ./scripts/run-macos.sh 5 results/mac

@@ -1,0 +1,62 @@
+name: Benchmark on macOS
+
+# Started by hand only: GitHub's macOS runners are scarce. They are virtual machines with a virtual GPU, so their numbers
+# support those of a real Mac and do not replace them.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Processes per scenario and stack
+        default: "5"
+      scenarios:
+        description: Only these scenarios, separated by spaces (empty is all)
+        default: ""
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.101
+            10.0.x
+      - name: Machine
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize kern.hv_vmm_present
+          system_profiler SPDisplaysDataType
+          if ! command -v timeout; then
+            brew install coreutils
+            echo "$(brew --prefix coreutils)/libexec/gnubin" >> "${GITHUB_PATH}"
+          fi
+      - name: Build both
+        env:
+          NuGetPackageSourceCredentials_lextudio: Username=token;Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet build src/OpenAvalon -c Release
+          dotnet build src/WpfNt -c Release
+      - name: Try one scenario, to give the runner back early if windows do not work
+        env:
+          SCENARIOS: editor-caret
+        run: ./scripts/run-macos.sh 1 results/try
+      - name: Measure
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: ./scripts/run-macos.sh "${ROUNDS}" results
+      - name: Summarize
+        if: always()
+        run: mkdir -p results && python3 scripts/summarize-macos.py results | tee results/summary.md >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-macos-26
+          path: results
