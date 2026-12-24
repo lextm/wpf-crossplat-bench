@@ -3,7 +3,7 @@ name: Benchmark
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "data/**"]
   workflow_dispatch:
     inputs:
       rounds:
@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   wayland:
@@ -39,6 +40,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends sway grim libvulkan1 mesa-vulkan-drivers libegl1 libgl1 \
             libwayland-client0 libwayland-cursor0 libgtk-3-0t64 libxkbcommon0 fontconfig fonts-dejavu-core
       - name: Build both
+        env:
+          NuGetPackageSourceCredentials_lextudio: Username=token;Password=${{ secrets.GITHUB_TOKEN }}
         run: |
           dotnet build src/OpenAvalon -c Release
           dotnet build src/WpfNt -c Release

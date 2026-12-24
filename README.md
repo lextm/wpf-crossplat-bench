@@ -45,6 +45,16 @@ presented frame, and repeats. The two stacks alternate on the same machine, and 
 
 ## Running it
 
+OpenAvalon is pinned to its newest preview, which is on GitHub Packages before it is on nuget.org. GitHub asks for a token
+even for public packages, so set one that may read packages. With the GitHub CLI:
+
+```sh
+gh auth refresh --scopes read:packages
+export NuGetPackageSourceCredentials_lextudio="Username=token;Password=$(gh auth token)"
+```
+
+Then, on Linux:
+
 ```sh
 dotnet build src/OpenAvalon -c Release
 dotnet build src/WpfNt -c Release
