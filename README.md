@@ -11,91 +11,85 @@ screenshots of every run in GitHub Actions, are public so that anyone can check 
 
 ## Results
 
-Measured on 2026-12-23 with OpenAvalon 12.0.0-preview.213 and WPF NT 1.0.0-preview.13. OpenAvalon 12.0.0-preview.208 is
-the version before its work on idle windows. All numbers are medians over five processes, per change of the view; the
-Mac's idle window has three processes, measured on 2026-12-24.
-`python3 data/tables.py` prints these tables from the raw results in [`data`](data).
-
-> **Correction, 2026-12-24.** The idle CPU times published here first were wrong, most of all OpenAvalon's on Linux
-> (20 to 25 ms per second). The benchmark let the window rest for only five seconds, and .NET's JIT compiler was still
-> working on code from the start and from the measurement itself. It now warms up the measurement and rests for 30 seconds.
-> The Mac was measured again and its numbers replaced. The Linux runners were not, so their idle CPU times are withdrawn.
-> See "The idle window, before and after the correction". The cost of a change is not affected.
+Measured on 2026-12-24 with OpenAvalon 12.0.0-preview.217 and WPF NT 1.0.0-preview.13, the newest versions on that day.
+All numbers are medians over five processes, per change of the view. `python3 data/tables.py` prints these tables from the
+raw results in [`data`](data), which also has the older previews.
 
 In short:
 
-- **With a GPU, OpenAvalon needs much less CPU per change:** a quarter to a fifth of WPF NT's for small changes of a code
-  view or a form and for a scrolling grid, a tenth for shapes, and far less still when the whole window or effects are drawn.
-- **Without a GPU, WPF NT is far ahead** in everything but effects on x64, because OpenAvalon's GPU work then runs on the CPU.
-- **At rest, preview.213 closes most of the gap on the Mac:** about a third of preview.208's CPU time and 151 instead of
-  244 MB, about as much as WPF NT's 159 MB. It still uses 1.7 times WPF NT's CPU time. The cost of a change has not moved
-  between the two previews.
-- **WPF NT uses less memory while it works** (all scenarios on the Mac but `editor-scroll`, and all on Linux) **and starts faster.**
+- **With a GPU, OpenAvalon needs much less CPU per change:** a third to a fifth of WPF NT's for small changes of a code
+  view or a form and for a scrolling grid, an eighth for shapes, and far less still when the whole window or effects are drawn.
+- **Without a GPU, WPF NT is far ahead** in everything but effects on x64. OpenAvalon draws the whole window again, with
+  fourfold multisampling, for every change, and a software driver then does that on the CPU. So even a blinking caret costs
+  75 to 561 ms, against 0.3 to 1.7 ms.
+- **At rest, preview.217 uses very little CPU:** on the Mac 2.1 ms per second, less than WPF NT's 5.5 at the median, and
+  below 1 ms on Linux, where WPF NT uses almost none.
+- **Between preview.213 and preview.217 only the window at rest got cheaper.** On the Arm runners, which had the same
+  processor both times, the cost of every change is within 3%.
+- **WPF NT uses less memory while it works** (all scenarios on the Mac but `editor-scroll`, and all on Linux) **and starts
+  about twice as fast.** At rest the two are level on the Mac; on Linux WPF NT needs a half to three fifths.
+
+> **Correction, 2026-12-24.** The idle CPU times published here first, for preview.208 and preview.213, were wrong, most of
+> all OpenAvalon's on Linux (20 to 25 ms per second for preview.213). The benchmark let the window rest for only five
+> seconds, and .NET's JIT compiler was still working on code from the start and from the measurement itself. It now warms
+> up the measurement and rests for 30 seconds. In a Linux container the old method gave 52 ms per second for preview.213
+> and the new one 2.2. All idle CPU times below come from the new method. The cost of a change was not affected.
 
 ### Mac with a GPU
 
-Apple M1 Pro, macOS 27.3, window of 1280x800 points at scale 2. The three builds took turns. Other programs were running
-(load 4 to 38 on 10 cores), so differences of some tenths of a millisecond mean nothing, and startup is only a rough number.
+Apple M1 Pro, macOS 27.3, window of 1280x800 points at scale 2. The two builds took turns. Other programs were running
+(load 7 to 44 on 10 cores), so differences of about a millisecond mean nothing, and startup is only a rough number.
 
-| Scenario | CPU ms: preview.208 | preview.213 (GPU ms) | WPF NT | Whole cycle ms: preview.213 | WPF NT | MB: preview.208 | preview.213 | WPF NT |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `editor-type` | 2.9 | 2.4 (+0.9) | 11.8 | 9.5 | 11.4 | 268 | 240 | 197 |
-| `editor-caret` | 3.2 | 2.2 (+0.8) | 11.1 | 9.3 | 10.8 | 269 | 237 | 194 |
-| `editor-scroll` | 3.8 | 3.7 (+0.8) | 14.8 | 9.3 | 13.8 | 270 | 241 | 251 |
-| `form-hover` | 3.6 | 3.4 (+0.8) | 13.6 | 9.7 | 13.2 | 294 | 262 | 208 |
-| `grid-scroll` | 25.7 | 26.0 (+2.1) | 101 | 25.7 | 33.5 | 388 | 338 | 289 |
-| `shapes` | 5.2 | 4.7 (+3.8) | 47.9 | 9.1 | 17.1 | 251 | 253 | 196 |
-| `fullwindow` | 1.9 | 1.7 (+4.4) | 139 | 12.1 | 34.1 | 218 | 218 | 172 |
-| `effects` | 9.5 | 9.3 (+6.7) | 3964 | 12.7 | 486 | 383 | 351 | 226 |
+| Scenario | CPU ms: OpenAvalon (GPU ms) | WPF NT | Whole cycle ms: OpenAvalon | WPF NT | MB: OpenAvalon | WPF NT |
+|---|---:|---:|---:|---:|---:|---:|
+| `editor-type` | 3.0 (+1.0) | 11.7 | 9.9 | 11.2 | 243 | 198 |
+| `editor-caret` | 2.3 (+0.8) | 11.6 | 10.9 | 11.3 | 236 | 195 |
+| `editor-scroll` | 4.1 (+1.0) | 13.6 | 9.6 | 12.6 | 243 | 252 |
+| `form-hover` | 4.2 (+1.0) | 12.0 | 11.9 | 11.5 | 261 | 209 |
+| `grid-scroll` | 27.5 (+3.2) | 98.9 | 26.9 | 33.9 | 349 | 288 |
+| `shapes` | 5.8 (+4.0) | 48.7 | 9.0 | 18.0 | 248 | 196 |
+| `fullwindow` | 1.8 (+4.0) | 139 | 15.1 | 41.4 | 217 | 172 |
+| `effects` | 12.1 (+7.9) | 4233 | 15.3 | 515 | 347 | 227 |
 
-| | preview.208 | preview.213 | WPF NT |
-|---|---:|---:|---:|
-| CPU ms per second, idle | 29.8 | 10.7 | 6.1 |
-| M instructions per second, idle | 86.2 | 23.3 | 29.2 |
-| Memory MB, idle | 244 | 151 | 159 |
-| Startup ms, 45 runs | 3302 | 2274 | 1424 |
+The frame rate of the display limits the whole cycle: about 8.3 ms is the shortest possible.
 
-The frame rate of the display limits the whole cycle: about 8.3 ms is the shortest possible. The idle rows come from three
-rounds of their own (load 9 to 41), with the corrected method. Five were planned; the fourth was stopped before it had
-a result.
+| | preview.208 | preview.213 | preview.217 | WPF NT |
+|---|---:|---:|---:|---:|
+| CPU ms per second, idle | 29.8 | 10.7 | 2.1 | 5.5 |
+| M instructions per second, idle | 86.2 | 23.3 | 10.0 | 23.7 |
+| Memory MB, idle | 244 | 151 | 149 | 146 |
+| Startup, times WPF NT's in the same session | 2.3 | 1.6 | 1.9 | 1 |
+
+The columns of preview.208 and preview.213 come from earlier sessions: the idle rows from three processes each on the
+same day, the startup from the day before. In that idle session WPF NT used 6.1 ms per second. Its five runs of this session
+range from 1.5 to 7.0, those of preview.217 from 2.0 to 3.3.
 
 ### Linux without a GPU
 
 GitHub's hosted runners, sway on Wayland, Mesa's llvmpipe as the "GPU"
-([run of preview.213](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51482578984),
-[run of preview.208](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51393558872)). OpenAvalon's numbers contain
+([run of preview.217](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51671005805)). OpenAvalon's numbers contain
 the work a GPU would do; see "Reading the results of GitHub Actions" below.
 
-| CPU ms: OpenAvalon preview.213 / WPF NT | x64, 1280x800 | Arm, 1280x800 | x64, 2560x1440 | Arm, 2560x1440 |
+| CPU ms: OpenAvalon / WPF NT | x64, 1280x800 | Arm, 1280x800 | x64, 2560x1440 | Arm, 2560x1440 |
 |---|---:|---:|---:|---:|
-| `editor-type` | 98.7 / 1.0 | 193 / 1.8 | 333 / 1.7 | 552 / 1.8 |
-| `editor-caret` | 99.1 / 0.5 | 192 / 0.6 | 330 / 1.0 | 551 / 1.4 |
-| `editor-scroll` | 103 / 4.6 | 197 / 3.8 | 339 / 9.6 | 558 / 6.6 |
-| `form-hover` | 104 / 2.4 | 195 / 0.8 | 284 / 1.4 | 455 / 0.8 |
-| `grid-scroll` | 245 / 97.3 | 492 / 77.0 | 761 / 203 | 1293 / 135 |
-| `shapes` | 129 / 36.3 | 229 / 27.0 | 219 / 40.4 | 338 / 25.7 |
-| `fullwindow` | 472 / 87.9 | 936 / 52.9 | 1646 / 282 | 3331 / 163 |
-| `effects` | 233 / 540 | 415 / 276 | 444 / 615 | 718 / 276 |
+| `editor-type` | 77.0 / 0.8 | 193 / 1.7 | 351 / 3.3 | 562 / 2.0 |
+| `editor-caret` | 74.6 / 0.3 | 192 / 0.7 | 350 / 1.7 | 561 / 1.5 |
+| `editor-scroll` | 83.5 / 4.4 | 197 / 3.7 | 356 / 10.0 | 569 / 6.7 |
+| `form-hover` | 77.1 / 1.8 | 196 / 0.8 | 327 / 2.0 | 464 / 0.9 |
+| `grid-scroll` | 191 / 74.9 | 486 / 77.3 | 858 / 207 | 1314 / 142 |
+| `shapes` | 107 / 28.1 | 230 / 27.1 | 264 / 42.5 | 346 / 26.2 |
+| `fullwindow` | 350 / 58.1 | 926 / 53.0 | 3257 / 352 | 3347 / 164 |
+| `effects` | 180 / 358 | 416 / 277 | 502 / 649 | 731 / 280 |
 
-| Idle and startup: preview.208 / preview.213 / WPF NT | x64, 1280x800 | Arm, 1280x800 | x64, 2560x1440 | Arm, 2560x1440 |
+| Idle and startup | x64, 1280x800 | Arm, 1280x800 | x64, 2560x1440 | Arm, 2560x1440 |
 |---|---:|---:|---:|---:|
-| Memory MB, idle | 259 / 243 / 112 | 264 / 249 / 116 | 330 / 264 / 144 | 335 / 270 / 148 |
-| Startup, times WPF NT's in the same job | 2.1 / 2.1 / 1 | 2.0 / 2.0 / 1 | 2.4 / 2.4 / 1 | 2.4 / 2.5 / 1 |
+| CPU ms per second, idle: OpenAvalon / WPF NT | 0.69 / 0.01 | 0.68 / 0.01 | 0.52 / 0.01 | 0.56 / 0.01 |
+| Memory MB, idle: OpenAvalon / WPF NT | 249 / 121 | 303 / 168 | 261 / 143 | 317 / 193 |
+| Startup, times WPF NT's in the same job: preview.213 / preview.217 | 2.1 / 2.1 | 2.0 / 2.0 | 2.4 / 2.5 | 2.5 / 2.4 |
 
-- There is no idle CPU time for these runners: the old numbers are withdrawn, and the corrected method has not run there yet.
-  The memory still comes from the old method. In the container below, the method made little difference to it.
-- The x64 runners at 2560x1440 had different processors in the two runs, so compare the previews there only through WPF NT.
-
-### The idle window, before and after the correction
-
-A Linux container (Arm, 4 cores, llvmpipe, 1280x800) on the same Mac, three processes each, taking turns. It shows what the
-method did to the numbers. It does not replace the withdrawn ones, because the machine is a different one, and
-preview.208 was not measured.
-
-| CPU ms per second (JIT) | OpenAvalon preview.213 | WPF NT |
-|---|---:|---:|
-| Rested for 5 s, as before | 52.30 (50.08) | 2.64 (2.62) |
-| Warmed up, rested for 30 s | 2.20 (0.33) | 0.01 (0.00) |
+The x64 runners had other processors than in the
+[run of preview.213](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51482578984), so compare the previews there
+only through WPF NT.
 
 ## What is measured
 
