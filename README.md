@@ -1,17 +1,20 @@
 # wpf-crossplat-bench
 
-The same WPF code on two cross-platform WPF stacks, measured side by side on Linux Wayland in GitHub Actions, and by
-hand on a Mac with a real GPU:
+The same WPF code on two cross-platform WPF stacks, measured side by side on Linux Wayland and Windows in GitHub Actions,
+and by hand on a Mac with a real GPU:
 
 - [OpenAvalon](https://github.com/lextudio/openavalon) (LibreWPF on ProGPU, a WebGPU renderer)
 - [WPF NT](https://github.com/iceteagroup/WPF-NT) (a managed CPU renderer)
+
+On Windows, Microsoft's own WPF is measured with them.
 
 The author of this repository also maintains OpenAvalon. The scenarios, and the raw results and
 screenshots of every run in GitHub Actions, are public so that anyone can check or repeat them.
 
 ## Results
 
-Measured on 2026-12-24 with OpenAvalon 12.0.0-preview.217 and WPF NT 1.0.0-preview.13, the newest versions on that day.
+Measured on 2026-12-24, and on Windows on 2026-12-25, with OpenAvalon 12.0.0-preview.217 and WPF NT 1.0.0-preview.13.
+OpenAvalon 12.0.0-preview.220, published later on 2026-12-25, has not been measured.
 All numbers are medians over five processes, per change of the view. `python3 data/tables.py` prints these tables from the
 raw results in [`data`](data), which also has the older previews.
 
@@ -19,11 +22,13 @@ In short:
 
 - **With a GPU, OpenAvalon needs much less CPU per change:** a third to a fifth of WPF NT's for small changes of a code
   view or a form and for a scrolling grid, an eighth for shapes, and far less still when the whole window or effects are drawn.
-- **Without a GPU, WPF NT is far ahead** in everything but effects on x64. OpenAvalon draws the whole window again, with
+- **Without a GPU, WPF NT is far ahead** of ProGPU in everything but effects on x64 Linux. OpenAvalon draws the whole window again, with
   fourfold multisampling, for every change, and a software driver then does that on the CPU. So even a blinking caret costs
   75 to 561 ms, against 0.3 to 1.7 ms.
+- **On Windows OpenAvalon costs about what Microsoft's WPF does, because it draws with Microsoft's renderer there** unless
+  it is told to use ProGPU. WPF NT and Microsoft's WPF each win some scenarios. All of this is without a GPU.
 - **At rest, preview.217 uses very little CPU:** on the Mac 2.1 ms per second, less than WPF NT's 5.5 at the median, and
-  below 1 ms on Linux, where WPF NT uses almost none.
+  below 1 ms on Linux, where WPF NT uses almost none. ProGPU on Windows is the exception, with 10.8 ms.
 - **Between preview.213 and preview.217 only the window at rest got cheaper.** On the Arm runners, which had the same
   processor both times, the cost of every change is within 3%.
 - **WPF NT uses less memory while it works** (all scenarios on the Mac but `editor-scroll`, and all on Linux) **and starts
@@ -91,11 +96,48 @@ The x64 runners had other processors than in the
 [run of preview.213](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51482578984), so compare the previews there
 only through WPF NT.
 
+### Windows without a GPU
+
+One of GitHub's hosted `windows-2025` runners (AMD EPYC 9V74, 4 logical processors), every window 1280x800 at scale 1
+([run](https://github.com/lextm/wpf-crossplat-bench/actions/runs/51694954152)). Nothing here says how the stacks compare on
+a Windows machine with a GPU.
+
+**OpenAvalon has two columns.** By default it draws on Windows with Microsoft's own renderer (MIL, `wpfgfx_cor3.dll`). ProGPU
+runs there only with `OPENAVALON_WINDOWS_MANAGED_RENDERER=1`.
+
+| CPU ms | Microsoft's WPF | OpenAvalon, default (MIL) | WPF NT | OpenAvalon, ProGPU |
+|---|---:|---:|---:|---:|
+| `editor-type` | 1.8 | 2.4 | 1.3 | 106 |
+| `editor-caret` | 0.6 | 0.6 | 0.5 | 90.0 |
+| `editor-scroll` | 22.6 | 22.6 | 5.0 | 124 |
+| `form-hover` | 0.8 | 0.8 | 3.3 | 160 |
+| `grid-scroll` | 67.4 | 60.8 | 126 | 466 |
+| `shapes` | 39.1 | 39.1 | 44.6 | 670 |
+| `fullwindow` | 91.8 | 91.6 | 89.7 | 1447 |
+| `effects` | 231 | 231 | 531 | 735 |
+
+| Idle and startup | Microsoft's WPF | OpenAvalon, default (MIL) | WPF NT | OpenAvalon, ProGPU |
+|---|---:|---:|---:|---:|
+| CPU ms per second, idle | 0.1 | 0.1 | 0.1 | 10.8 |
+| Private working set MB, idle | 25 | 32 | 35 | 53 |
+| Startup ms | 387 | 809 | 764 | 4756 |
+
+- **Microsoft's WPF and OpenAvalon's default** have the same renderer and nearly the same cost. OpenAvalon takes about twice
+  as long to start.
+- **WPF NT against Microsoft's WPF:** it needs less than a quarter of the CPU time to scroll the editor. It needs 1.9 times as much for
+  the grid, 2.3 times for effects and about 4 times for a control's background. The rest is close.
+- **ProGPU is the slowest in every scenario,** also at rest (8.6 to 13.8 ms per second). Both it and Microsoft's WPF load
+  Direct3D's software driver (WARP), Microsoft's through Direct3D 9 and ProGPU through Direct3D 12, so having to use a
+  software driver does not explain the difference on its own.
+- ProGPU's four slowest scenarios contain only 21 to 45 changes per process, and 15 to 55 ms per change of the JIT
+  compiler's work. Read them as orders of magnitude. Startup varied widely between processes, from 1.6 to 8.1 s for ProGPU
+  and from 0.4 to 2.1 s for Microsoft's WPF.
+
 ## What is measured
 
-`src/Shared` holds the scenarios. They use only WPF's public API; the two stacks differ only in `Probe.cs`, which reads
-how many frames the window has presented. A run is one process and one scenario: it changes the view, waits for the next
-presented frame, and repeats. The two stacks alternate on the same machine, and who goes first changes every round.
+`src/Shared` holds the scenarios. They use only WPF's public API; the stacks differ only in `Probe.cs`, which finds out
+when the window has presented a frame. A run is one process and one scenario: it changes the view, waits for the next
+presented frame, and repeats. The stacks take turns on the same machine, and who goes first changes every round.
 
 | Scenario | The change |
 |---|---|
@@ -111,7 +153,7 @@ presented frame, and repeats. The two stacks alternate on the same machine, and 
 
 ## Reading the results of GitHub Actions
 
-- **The runners have no GPU.** OpenAvalon's WebGPU renderer then runs on llvmpipe, Mesa's software Vulkan driver, which
+- **The runners have no GPU.** On Linux, OpenAvalon's WebGPU renderer then runs on llvmpipe, Mesa's software Vulkan driver, which
   does the GPU's work on the CPU. Two columns bound what is left on the CPU of a machine with a GPU:
   - "CPU without both" leaves out llvmpipe's worker threads and the JIT. It is too high, because Mesa also draws on the
     thread that submits (vertices, set-up).
@@ -123,6 +165,13 @@ presented frame, and repeats. The two stacks alternate on the same machine, and 
   one core busy. Its own CPU time was never counted, but the latencies of that run are too high wherever a stack needed
   that core.
 - WPF NT counts a frame when it is rendered, OpenAvalon when it is presented.
+- **On Windows** the two columns that leave out the software GPU do not work: its threads have no names to tell them by. CPU
+  time there is the threads' processor cycles divided by a rate measured at the start, because Windows' own CPU times
+  advance in steps of about 16 ms.
+- **Microsoft's renderer has no frame counter to read.** The benchmark waits for it with an internal method of WPF,
+  `MediaContext.CompleteRender`, which returns after the frame has been presented. A separate pass with WPF's own trace
+  events found [exactly one presented frame per change](data/windows/preview.217/wpf-trace-events.md) in all eight scenarios.
+  The wait may shorten the latency, so compare CPU times.
 - Hosted runners differ from run to run. Compare the two stacks within one job, not numbers of different jobs.
 
 ## Running it
@@ -143,6 +192,21 @@ dotnet build src/WpfNt -c Release
 ./scripts/run-wayland.sh 1280x800 5 results
 python3 scripts/summarize.py results
 ```
+
+## On Windows
+
+`run-windows.ps1` runs the same scenarios on Microsoft's WPF, WPF NT and OpenAvalon with each of its two renderers. The
+workflow "Benchmark on Windows" does this on one of GitHub's runners. It is started by hand only.
+
+```powershell
+foreach ($stack in "OpenAvalon", "WpfNt", "Wpf") { dotnet build "src/$stack" -c Release }
+./scripts/run-windows.ps1 -Rounds 5 -Results results -Size 1280x800
+python scripts/summarize.py results
+```
+
+- A run fails if its window does not have the size that was asked for.
+- The fonts are Arial and, in the code view, Consolas instead of DejaVu Sans and DejaVu Sans Mono.
+- `trace-wpf.ps1` counts the frames of Microsoft's WPF with its trace events. It needs an administrator.
 
 ## On a Mac
 

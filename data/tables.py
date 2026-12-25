@@ -88,8 +88,24 @@ def linux():
         *(" / ".join(f"{startup(runs[version, job], 'OpenAvalon') / startup(runs[version, job], 'WPF-NT'):.1f}" for version in ("213", "217")) for job in JOBS))
 
 
+def windows():
+    runs = load(DATA / "windows" / "preview.217" / "1280x800-windows-2025.jsonl")
+    stacks = ("WPF", "OpenAvalon-MIL", "WPF-NT", "OpenAvalon")
+    print("| CPU ms | Microsoft's WPF | OpenAvalon, default (MIL) | WPF NT | OpenAvalon, ProGPU |")
+    print("|---|---:|---:|---:|---:|")
+    for scenario in SCENARIOS:
+        row(f"`{scenario}`", *(number(median(runs, stack, scenario, cpu)) for stack in stacks))
+    print("\n| Idle and startup | Microsoft's WPF | OpenAvalon, default (MIL) | WPF NT | OpenAvalon, ProGPU |")
+    print("|---|---:|---:|---:|---:|")
+    row("CPU ms per second, idle", *(number(median(runs, stack, "idle", cpu)) for stack in stacks))
+    row("Private working set MB, idle", *(f"{median(runs, stack, 'idle', lambda run: run['pss_mb']):.0f}" for stack in stacks))
+    row("Startup ms", *(f"{startup(runs, stack):.0f}" for stack in stacks))
+
+
 if __name__ == "__main__":
     print("### Mac with a GPU\n")
     mac()
     print("\n### Linux without a GPU\n")
     linux()
+    print("\n### Windows without a GPU\n")
+    windows()
