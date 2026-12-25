@@ -73,6 +73,9 @@ internal static class Probe
         },
         DispatcherPriority.Loaded);
 
+    /// <summary>What WPF says it draws with: tier 0 is its own software renderer, 1 and 2 are Direct3D.</summary>
+    public static string Renderer() => " tier-" + (System.Windows.Media.RenderCapability.Tier >> 16);
+
     private static Action<Dispatcher> FindCompleteRender()
     {
         const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
@@ -85,6 +88,8 @@ internal static class Probe
 #endif
 
 #if !STOCKWPF
+    public static string Renderer() => "";
+
     /// <summary>Nothing to do: these stacks count their frames.</summary>
     public static void WaitForFrame(Dispatcher dispatcher)
     {

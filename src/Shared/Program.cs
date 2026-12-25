@@ -9,9 +9,9 @@ namespace Bench;
 
 /// <summary>
 /// Bench --bench-scenario name --bench-out result.json [--bench-warmup n] [--bench-steps n] [--bench-limit seconds] [--bench-shot file.png]
-/// [--bench-size 1280x800]
+/// [--bench-size 1280x800] [--bench-first-frame seconds]
 /// The options carry a prefix because WPF NT applications answer some short ones, such as --shot, themselves.
-/// With --bench-size the run fails unless the window and its content really have that size, so all stacks draw the same pixels.
+/// With --bench-size the run fails unless the window has that size and its content fills it, so all stacks draw the same pixels.
 /// Shows one scenario in one window, changes it, waits for the frame that shows the change, and repeats.
 /// </summary>
 internal static class Program
@@ -28,6 +28,7 @@ internal static class Program
         double limit = double.Parse(Option(args, "--bench-limit") ?? "12");
         string? shot = Option(args, "--bench-shot");
         string? size = Option(args, "--bench-size");
+        double firstFrame = double.Parse(Option(args, "--bench-first-frame") ?? "30");
         double[] sides = (size ?? "1280x800").Split('x').Select(side => double.Parse(side)).ToArray();
 
         ThreadCpu.UiThread = OperatingSystem.IsMacOS() ? MacCounters.CurrentThreadId()
@@ -69,7 +70,7 @@ internal static class Program
             {
                 try
                 {
-                    Dictionary<string, object> result = Drive(name, scenario, window, warmup, steps, limit, shot, size is null ? null : new Size(sides[0], sides[1]));
+                    Dictionary<string, object> result = Drive(name, scenario, window, warmup, steps, limit, firstFrame, shot, size is null ? null : new Size(sides[0], sides[1]));
                     File.WriteAllText(output, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
                     exitCode = 0;
                 }
@@ -86,23 +87,30 @@ internal static class Program
         return exitCode;
     }
 
-    private static Dictionary<string, object> Drive(string name, Scenario scenario, Window window, int warmup, int steps, double limit, string? shot, Size? size)
+    private static Dictionary<string, object> Drive(string name, Scenario scenario, Window window, int warmup, int steps, double limit, double firstFrame, string? shot, Size? size)
     {
         Dispatcher dispatcher = window.Dispatcher;
         var watch = Stopwatch.StartNew();
         while (!dispatcher.Invoke(() => Probe.Attach(window)) || Probe.Frames == 0)
         {
             Thread.Sleep(1);
-            if (watch.Elapsed.TotalSeconds > 30)
+            if (watch.Elapsed.TotalSeconds > firstFrame)
             {
-                throw new TimeoutException("No first frame.");
+                string state = OperatingSystem.IsWindows()
+                    ? " Loaded: " + WindowsCounters.DrawingModules() + ". CPU ms: " + string.Join(", ", ThreadCpu.Read().Values.OrderByDescending(thread => thread.Ms).Take(8).Select(thread => $"{thread.Name} {thread.Ms:F0}"))
+                    : "";
+                throw new TimeoutException($"No first frame. Host found: {dispatcher.Invoke(() => Probe.Attach(window))}.{state}");
             }
         }
 
         double startup = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         Thread.Sleep(1000); // The compositor's configure events and the resize they cause.
         (double width, double height) = dispatcher.Invoke(() => (window.ActualWidth, window.ActualHeight));
-        Size content = dispatcher.Invoke(() => ((FrameworkElement)window.Content).RenderSize);
+        Size content = dispatcher.Invoke(() =>
+        {
+            var root = (FrameworkElement)window.Content;
+            return new Size(root.ActualWidth + root.Margin.Left + root.Margin.Right, root.ActualHeight + root.Margin.Top + root.Margin.Bottom);
+        });
         if (size is { } asked && (Math.Abs(width - asked.Width) > 0.5 || Math.Abs(height - asked.Height) > 0.5
             || Math.Abs(content.Width - asked.Width) > 0.5 || Math.Abs(content.Height - asked.Height) > 0.5))
         {
@@ -163,6 +171,7 @@ internal static class Program
         long frames = Probe.Frames;
         MacCounters.Sample counters = mac ? MacCounters.Read() : default;
         (double Instructions, double Cycles) driver = mac ? MacCounters.ReadCurrentThread() : default;
+        DateTime from = DateTime.UtcNow;
         watch.Restart();
         if (idle)
         {
@@ -187,6 +196,7 @@ internal static class Program
         }
 
         double wall = watch.Elapsed.TotalMilliseconds;
+        DateTime to = DateTime.UtcNow;
         frames = Probe.Frames - frames;
         MacCounters.Sample countersEnd = mac ? MacCounters.Read() : default;
         (double Instructions, double Cycles) driverEnd = mac ? MacCounters.ReadCurrentThread() : default;
@@ -253,7 +263,9 @@ internal static class Program
             ["instructions_m"] = (countersEnd.Instructions - counters.Instructions - driverEnd.Instructions + driver.Instructions) / 1e6,
             ["cycles_m"] = (countersEnd.Cycles - counters.Cycles - driverEnd.Cycles + driver.Cycles) / 1e6,
             ["energy_mj"] = countersEnd.EnergyMj - counters.EnergyMj,
-            ["renderer"] = windows ? WindowsCounters.DrawingModules() : "",
+            ["measured_from"] = from.ToString("O"),
+            ["measured_to"] = to.ToString("O"),
+            ["renderer"] = windows ? (WindowsCounters.DrawingModules() + dispatcher.Invoke(Probe.Renderer)).Trim() : "",
             ["cycles_per_ms"] = windows ? WindowsCounters.CyclesPerMs : 0,
             ["pss_mb"] = mac ? countersEnd.FootprintMb : windows ? privateMb : ThreadCpu.MemoryMb("/proc/self/smaps_rollup", "Pss"),
             ["peak_rss_mb"] = mac ? countersEnd.PeakMb : windows ? peakMb : ThreadCpu.MemoryMb("/proc/self/status", "VmHWM"),

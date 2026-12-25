@@ -1,11 +1,7 @@
 name: Benchmark on Windows
 
 # GitHub's free Windows runners have no GPU: this compares the stacks without one, Microsoft's own WPF among them.
-# A push to the trial branch runs one round; more rounds are started by hand.
 on:
-  push:
-    branches: [windows-trial]
-    paths-ignore: ["**.md", "data/**"]
   workflow_dispatch:
     inputs:
       rounds:
@@ -14,6 +10,20 @@ on:
       scenarios:
         description: Only these scenarios, separated by spaces (empty is all)
         default: ""
+      stacks:
+        description: Only these stacks, of OpenAvalon WpfNt Wpf (empty is all)
+        default: ""
+      first_frame:
+        description: Seconds a window may take to show its first frame
+        default: "30"
+      trace:
+        description: Check WPF's frame count with its trace events
+        type: boolean
+        default: true
+      diagnose:
+        description: Follow one OpenAvalon window for up to 15 minutes, with its own diagnostics on
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,9 +66,14 @@ jobs:
           }
       - name: Measure
         env:
-          ROUNDS: ${{ inputs.rounds || '1' }}
+          ROUNDS: ${{ inputs.rounds }}
           SCENARIOS: ${{ inputs.scenarios }}
-        run: ./scripts/run-windows.ps1 -Rounds $env:ROUNDS -Results results -Size $env:SIZE
+          STACKS: ${{ inputs.stacks }}
+          FIRST_FRAME: ${{ inputs.first_frame }}
+        run: ./scripts/run-windows.ps1 -Rounds $env:ROUNDS -Results results -Size $env:SIZE -FirstFrame $env:FIRST_FRAME
+      - name: Frames of Microsoft's WPF, from its trace events
+        if: inputs.trace && !cancelled()
+        run: ./scripts/trace-wpf.ps1 -Results results/etw -Size $env:SIZE
       - name: Summarize
         if: always()
         env:
@@ -67,9 +82,50 @@ jobs:
           New-Item -ItemType Directory -Force results | Out-Null
           $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
           python scripts/summarize.py results "$env:SIZE on windows-2025, $cpu" | Tee-Object results/summary.md
+          if (Test-Path results/etw/summary.md) { @("", "Microsoft's WPF, from its trace events:", "") + (Get-Content results/etw/summary.md) >> results/summary.md }
           Get-Content results/summary.md >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: results-windows-2025
+          path: results
+
+  first-frame:
+    if: inputs.diagnose
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.101
+            10.0.x
+      - name: Build
+        env:
+          NuGetPackageSourceCredentials_lextudio: Username=token;Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet build src/OpenAvalon -c Release
+      - name: One window, for up to 15 minutes
+        env:
+          PROGPU_BACKEND_DIAGNOSTICS: "1"
+          PROGPU_WPF_TRACE_NATIVE_LOOP: "1"
+          PROGPU_WPF_TRACE_RENDER_SURFACE: "1"
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          dotnet src/OpenAvalon/bin/Release/net10.0/Bench.OpenAvalon.dll --bench-scenario editor-caret --bench-out results/first-frame.json --bench-limit 8 --bench-first-frame 900 2>&1 |
+            ForEach-Object { "$([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) $_" } > results/first-frame.log
+          $code = $LASTEXITCODE
+          Write-Host "exit $code, $((Get-Content results/first-frame.log).Count) lines"
+          Get-Content results/first-frame.log -TotalCount 60
+          Get-Content results/first-frame.log -Tail 60
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-frame
           path: results

@@ -1,7 +1,8 @@
 # Runs every scenario on the three stacks in the current Windows session: OpenAvalon, WPF NT and Microsoft's own WPF.
 # Usage: run-windows.ps1 -Rounds <n> -Results <folder> -Size <width>x<height>
-# $env:SCENARIOS = "idle shapes" runs only these. Needs the three Release builds and the .NET 10 desktop runtime.
-param([int]$Rounds = 5, [string]$Results = "results", [string]$Size = "1280x800")
+# $env:SCENARIOS = "idle shapes" runs only these, $env:STACKS = "WpfNt Wpf" only those. Needs their Release builds and the .NET 10 desktop
+# runtime. -FirstFrame is how many seconds a window may take to show its first frame.
+param([int]$Rounds = 5, [string]$Results = "results", [string]$Size = "1280x800", [int]$FirstFrame = 30)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path $PSScriptRoot
@@ -11,6 +12,7 @@ $stacks = @(
   @{ Name = "OpenAvalon"; Dll = "$root/src/OpenAvalon/bin/Release/net10.0/Bench.OpenAvalon.dll" },
   @{ Name = "WpfNt"; Dll = "$root/src/WpfNt/bin/Release/net10.0/Bench.WpfNt.dll" },
   @{ Name = "Wpf"; Dll = "$root/src/Wpf/bin/Release/net10.0-windows/Bench.Wpf.dll" })
+if ($env:STACKS) { $stacks = @($stacks | Where-Object { $_.Name -in (-split $env:STACKS) }) }
 $width, $height = $Size.Split("x") | ForEach-Object { [int]$_ }
 
 function Save-Screen([string]$file) {
@@ -25,18 +27,18 @@ function Save-Screen([string]$file) {
 $failed = 0
 foreach ($round in 1..$Rounds) {
   foreach ($scenario in $scenarios) {
-    foreach ($turn in 0..2) {
+    foreach ($turn in 0..($stacks.Count - 1)) {
       # The stack that goes first changes every round.
-      $stack = $stacks[($turn + $round - 1) % 3]
+      $stack = $stacks[($turn + $round - 1) % $stacks.Count]
       $name = "$scenario-$($stack.Name)-$round"
       $json = "$Results/$name.json"; $shot = "$Results/$scenario-$($stack.Name).png"
-      $arguments = @("`"$($stack.Dll)`"", "--bench-scenario", $scenario, "--bench-out", "`"$json`"", "--bench-limit", "8", "--bench-size", $Size)
+      $arguments = @("`"$($stack.Dll)`"", "--bench-scenario", $scenario, "--bench-out", "`"$json`"", "--bench-limit", "8", "--bench-size", $Size, "--bench-first-frame", $FirstFrame)
       if ($round -eq 1) { $arguments += @("--bench-shot", "`"$shot`"") }
       $process = Start-Process dotnet $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$Results/$name.log" -RedirectStandardError "$Results/$name.err.log"
       $null = $process.Handle # Without this the exit code is lost.
       $clock = [System.Diagnostics.Stopwatch]::StartNew()
       while (-not $process.WaitForExit(200)) {
-        if ($clock.Elapsed.TotalSeconds -gt 120) { $process.Kill($true); $process.WaitForExit(); break }
+        if ($clock.Elapsed.TotalSeconds -gt 120 + $FirstFrame) { $process.Kill($true); $process.WaitForExit(); break }
         if ((Test-Path "$shot.ready") -and (Get-Item "$shot.ready").Length -gt 0) {
           try { Save-Screen $shot } catch { Write-Host "${name}: no screenshot, $_" }
           Remove-Item "$shot.ready"
