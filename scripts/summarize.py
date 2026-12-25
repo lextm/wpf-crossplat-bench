@@ -13,7 +13,8 @@ import sys
 SOFTWARE_GPU = ("llvmpipe", "lvp", "vk", "WSI", "[d3d10warp", "D3D10Warp")
 # The runtime's background compiler: still busy after the warm-up in short runs, gone in a long session.
 JIT = ".NET Tiered Com"
-STACKS = ("OpenAvalon", "WPF-NT", "WPF")
+STACKS = ("OpenAvalon", "WPF-NT", "WPF", "OpenAvalon-MIL")
+WINDOWS_ONLY = ("WPF", "OpenAvalon-MIL")
 
 
 def is_software_gpu(thread):
@@ -58,7 +59,7 @@ def main():
     for run in runs:
         groups[run["scenario"], run["stack"]].append(run)
     scenarios = list(dict.fromkeys(run["scenario"] for run in runs))
-    stacks = [stack for stack in STACKS if stack != "WPF" or any(run["stack"] == stack for run in runs)]
+    stacks = [stack for stack in STACKS if stack not in WINDOWS_ONLY or any(run["stack"] == stack for run in runs)]
 
     print(f"## {sys.argv[2] if len(sys.argv) > 2 else folder}\n")
     for stack in stacks:

@@ -1,4 +1,5 @@
-# Runs every scenario on the three stacks in the current Windows session: OpenAvalon, WPF NT and Microsoft's own WPF.
+# Runs every scenario on every stack in the current Windows session: OpenAvalon with its own renderer (ProGPU), WPF NT,
+# Microsoft's WPF, and OpenAvalon as it is by default on Windows, where it draws with Microsoft's renderer (MIL).
 # Usage: run-windows.ps1 -Rounds <n> -Results <folder> -Size <width>x<height>
 # $env:SCENARIOS = "idle shapes" runs only these, $env:STACKS = "WpfNt Wpf" only those. Needs their Release builds and the .NET 10 desktop
 # runtime. -FirstFrame is how many seconds a window may take to show its first frame.
@@ -9,9 +10,10 @@ $root = Split-Path $PSScriptRoot
 $Results = (New-Item -ItemType Directory -Force $Results).FullName
 $scenarios = if ($env:SCENARIOS) { -split $env:SCENARIOS } else { -split "editor-type editor-caret editor-scroll form-hover grid-scroll shapes fullwindow effects idle" }
 $stacks = @(
-  @{ Name = "OpenAvalon"; Dll = "$root/src/OpenAvalon/bin/Release/net10.0/Bench.OpenAvalon.dll" },
+  @{ Name = "OpenAvalon"; Dll = "$root/src/OpenAvalon/bin/Release/net10.0/Bench.OpenAvalon.dll"; ProGpu = "1" },
   @{ Name = "WpfNt"; Dll = "$root/src/WpfNt/bin/Release/net10.0/Bench.WpfNt.dll" },
-  @{ Name = "Wpf"; Dll = "$root/src/Wpf/bin/Release/net10.0-windows/Bench.Wpf.dll" })
+  @{ Name = "Wpf"; Dll = "$root/src/Wpf/bin/Release/net10.0-windows/Bench.Wpf.dll" },
+  @{ Name = "OpenAvalonMil"; Dll = "$root/src/OpenAvalon/bin/Release/net10.0/Bench.OpenAvalon.dll"; ProGpu = "0" })
 if ($env:STACKS) { $stacks = @($stacks | Where-Object { $_.Name -in (-split $env:STACKS) }) }
 $width, $height = $Size.Split("x") | ForEach-Object { [int]$_ }
 
@@ -34,6 +36,7 @@ foreach ($round in 1..$Rounds) {
       $json = "$Results/$name.json"; $shot = "$Results/$scenario-$($stack.Name).png"
       $arguments = @("`"$($stack.Dll)`"", "--bench-scenario", $scenario, "--bench-out", "`"$json`"", "--bench-limit", "8", "--bench-size", $Size, "--bench-first-frame", $FirstFrame)
       if ($round -eq 1) { $arguments += @("--bench-shot", "`"$shot`"") }
+      $env:OPENAVALON_WINDOWS_MANAGED_RENDERER = $stack.ProGpu
       $process = Start-Process dotnet $arguments -PassThru -NoNewWindow -RedirectStandardOutput "$Results/$name.log" -RedirectStandardError "$Results/$name.err.log"
       $null = $process.Handle # Without this the exit code is lost.
       $clock = [System.Diagnostics.Stopwatch]::StartNew()

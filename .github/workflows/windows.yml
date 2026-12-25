@@ -11,7 +11,7 @@ on:
         description: Only these scenarios, separated by spaces (empty is all)
         default: ""
       stacks:
-        description: Only these stacks, of OpenAvalon WpfNt Wpf (empty is all)
+        description: Only these stacks, of OpenAvalon WpfNt Wpf OpenAvalonMil (empty is all)
         default: ""
       first_frame:
         description: Seconds a window may take to show its first frame
@@ -112,6 +112,7 @@ jobs:
         run: dotnet build src/OpenAvalon -c Release
       - name: One window, for up to 15 minutes
         env:
+          OPENAVALON_WINDOWS_MANAGED_RENDERER: "1"
           PROGPU_BACKEND_DIAGNOSTICS: "1"
           PROGPU_WPF_TRACE_NATIVE_LOOP: "1"
           PROGPU_WPF_TRACE_RENDER_SURFACE: "1"
